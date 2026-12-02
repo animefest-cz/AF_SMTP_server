@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "test_email",
+  "description": "Development test email",
+  "locale": "en",
+  "variables": {
+    "name": {"type": "string", "required": true, "max_length": 100},
+    "test_id": {"type": "integer", "required": true},
+    "test_date": {"type": "date", "required": true, "format": "%d.%m.%Y"}
+  },
+  "subject": "Test email ${test_id}",
+  "body": {
+    "text": "Hello ${name}. Test ${test_id} was created on ${test_date}.",
+    "html": "<h1>Hello ${name}</h1><p>Test <strong>${test_id}</strong> was created on ${test_date}.</p>"
+  },
+  "metadata": {"category": "test"}
+}
