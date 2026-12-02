@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "standalone-mail"
+name = "afmail_service"
 version = "1.0.0"
 description = "Dependency-free Ecomail transactional email service with local JSON and Ecomail-hosted templates"
 readme = "README.md"
