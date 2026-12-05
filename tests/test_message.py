@@ -21,6 +21,8 @@ class MessageTests(unittest.TestCase):
             ("newline in subject", {"subject": "first\nsecond"}),
             ("empty bodies", {"text_body": "", "html_body": ""}),
             ("invalid reply-to", {"reply_to": "not-an-address"}),
+            ("invalid sender", {"sender": "not-an-address"}),
+            ("newline in sender name", {"sender_name": "first\nsecond"}),
         )
         for description, overrides in invalid_cases:
             with self.subTest(case=description):

@@ -16,6 +16,8 @@ class EcomailTemplateMessage:
     subject: str
     variables: dict[str, Any] = field(default_factory=dict)
     reply_to: str | None = None
+    sender: str | None = None
+    sender_name: str | None = None
 
     @classmethod
     def create(
@@ -26,6 +28,8 @@ class EcomailTemplateMessage:
         subject: str,
         variables: Mapping[str, Any] | None = None,
         reply_to: str | None = None,
+        sender: str | None = None,
+        sender_name: str | None = None,
     ) -> EcomailTemplateMessage:
         if isinstance(template_id, bool) or not isinstance(template_id, int) or template_id <= 0:
             raise ValueError("template_id must be a positive integer")
@@ -38,10 +42,16 @@ class EcomailTemplateMessage:
             raise ValueError("At least one recipient is required")
         if reply_to:
             _validate_address(reply_to)
+        if sender is not None:
+            _validate_address(sender)
+        if sender_name is not None and ("\r" in sender_name or "\n" in sender_name):
+            raise ValueError("Sender name cannot contain newlines")
         return cls(
             template_id=template_id,
             to=recipients,
             subject=subject,
             variables=dict(variables or {}),
             reply_to=reply_to,
+            sender=sender,
+            sender_name=sender_name,
         )

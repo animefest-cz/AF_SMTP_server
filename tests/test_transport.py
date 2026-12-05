@@ -141,6 +141,31 @@ class TransportTests(unittest.TestCase):
         )
         self.assertEqual(result.message_id, 42)
 
+    def test_message_sender_fields_override_defaults(self):
+        transport = EcomailTransport(self.config)
+        for message in (
+            make_message(sender="app@example.test", sender_name="App", reply_to="help@example.test"),
+            EcomailTemplateMessage.create(
+                template_id=1, to=TEST_RECIPIENT, subject="Hi",
+                sender="app@example.test", sender_name="App", reply_to="help@example.test",
+            ),
+        ):
+            with self.subTest(message=message):
+                if isinstance(message, EcomailTemplateMessage):
+                    body = transport._build_template_payload(message)["message"]
+                else:
+                    body = transport._build_message_payload(message)["message"]
+                self.assertEqual((body["from_email"], body["from_name"], body["reply_to"]),
+                                 ("app@example.test", "App", "help@example.test"))
+
+    def test_template_sender_validation(self):
+        for overrides in ({"sender": "invalid"}, {"sender_name": "bad\nname"}):
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ValueError):
+                    EcomailTemplateMessage.create(
+                        template_id=1, to=TEST_RECIPIENT, subject="Hi", **overrides,
+                    )
+
     def test_zero_accepted_recipients_is_a_delivery_error(self):
         opener = RecordingOpener(
             {"results": {"total_accepted_recipients": 0, "total_rejected_recipients": 1}}

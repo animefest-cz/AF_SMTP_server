@@ -148,8 +148,8 @@ def convert_message(
     Ecomail-hosted template (the ``Subject`` header is used as its subject).
 
     The envelope recipients become the primary recipients, so Bcc recipients
-    are delivered without being exposed. The sender comes from ``EMAIL_FROM``;
-    the message's own From header is not used.
+    are delivered without being exposed. From and Reply-To headers override
+    the configured defaults.
     """
     parsed = message_from_bytes(data, policy=policy.default)
     if not isinstance(parsed, EmailMessage):
@@ -160,6 +160,20 @@ def convert_message(
     text_part = parsed.get_body(preferencelist=("plain",))
     html_body = _part_text(html_part) if html_part is not None and html_part.get_content_type() == "text/html" else ""
     text_body = _part_text(text_part) if text_part is not None and text_part.get_content_type() == "text/plain" else ""
+
+    sender = sender_name = None
+    if "From" in parsed:
+        try:
+            headers = parsed.get_all("From", [])
+            addresses = headers[0].addresses
+        except (IndexError, ValueError) as exc:
+            raise MessageConversionError("Invalid From header") from exc
+        if len(headers) != 1 or len(addresses) != 1:
+            raise MessageConversionError("From must contain exactly one email address")
+        if headers[0].defects or not addresses[0].username or not addresses[0].domain:
+            raise MessageConversionError("Invalid From header")
+        sender = addresses[0].addr_spec
+        sender_name = addresses[0].display_name
 
     reply_to = None
     if parsed.get("Reply-To"):
@@ -186,6 +200,8 @@ def convert_message(
                 subject=subject,
                 variables=_parse_variables(text_body or html_body),
                 reply_to=reply_to,
+                sender=sender,
+                sender_name=sender_name,
             )
         except (ValueError, TypeError) as exc:
             raise MessageConversionError(str(exc)) from exc
@@ -201,6 +217,8 @@ def convert_message(
                 to=recipients,
                 variables=_parse_variables(text_body or html_body),
                 reply_to=reply_to,
+                sender=sender,
+                sender_name=sender_name,
                 attachments=attachments,
             )
 
@@ -214,6 +232,8 @@ def convert_message(
             text_body=text_body,
             reply_to=reply_to,
             attachments=attachments,
+            sender=sender,
+            sender_name=sender_name,
         )
     except (ValueError, TypeError) as exc:
         # TemplateError and variable errors are ValueError subclasses.

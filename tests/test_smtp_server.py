@@ -21,7 +21,7 @@ from afmail_service.exceptions import (
     MailConnectionError,
     MailDeliveryError,
 )
-from afmail_service.transport import DeliveryResult
+from afmail_service.transport import DeliveryResult, EcomailTransport
 
 if aiosmtpd is not None:
     from afmail_service import smtp_server
@@ -70,7 +70,7 @@ class SmtpConfigTests(unittest.TestCase):
 class ConvertMessageTests(unittest.TestCase):
     def test_plain_text_gets_html_alternative_and_reply_to(self):
         raw = EmailMessage()
-        raw["From"] = "ignored@example.test"
+        raw["From"] = "App <app@example.test>"
         raw["To"] = "a@example.test"
         raw["Subject"] = "Hello"
         raw["Reply-To"] = "Support <support@example.test>"
@@ -80,6 +80,7 @@ class ConvertMessageTests(unittest.TestCase):
 
         self.assertEqual(message.to, ("a@example.test", "hidden@example.test"))
         self.assertEqual(message.reply_to, "support@example.test")
+        self.assertEqual((message.sender, message.sender_name), ("app@example.test", "App"))
         self.assertEqual(message.text_body, "Line <1>\nLine 2\n")
         self.assertIn("Line &lt;1&gt;<br>", message.html_body)
 
@@ -118,6 +119,48 @@ def _template_mail(body, **headers):
 class TemplateConversionTests(unittest.TestCase):
     def setUp(self):
         self.templates = TemplateService(_ROOT / "email_templates")
+
+    def test_sender_headers_reach_provider_payload_in_all_modes(self):
+        config = make_config()
+        transport = EcomailTransport(config)
+        modes = (
+            ("plain", "Hello", {}),
+            ("local", '{"name":"Eva","test_id":5,"test_date":"2026-11-20"}',
+             {"X_Template": "test_email"}),
+            ("hosted", '{"first_name":"Eva"}', {"X_Ecomail_Template_Id": "42"}),
+        )
+        for mode, body, headers in modes:
+            for from_header in (None, "Žaneta <app@example.test>", "app@example.test"):
+                with self.subTest(mode=mode, from_header=from_header):
+                    extra = dict(headers)
+                    if from_header is not None:
+                        extra["From"] = from_header
+                        extra["Reply_To"] = "Help <help@example.test>"
+                    data = _template_mail(body, **extra)
+                    message = smtp_server.convert_message(data, ["a@example.test"], self.templates)
+                    if mode == "hosted":
+                        payload = transport._build_template_payload(message)["message"]
+                    else:
+                        payload = transport._build_message_payload(message)["message"]
+                    expected_sender = config.sender if from_header is None else "app@example.test"
+                    expected_name = (
+                        config.sender_name if from_header is None
+                        else "Žaneta" if "Žaneta" in from_header else ""
+                    )
+                    expected_reply = config.reply_to if from_header is None else "help@example.test"
+                    self.assertEqual(payload["from_email"], expected_sender)
+                    self.assertEqual(payload["from_name"], expected_name)
+                    self.assertEqual(payload["reply_to"], expected_reply)
+
+    def test_invalid_from_headers_are_rejected(self):
+        for from_header in (b"not-an-address", b"bad@", b"a@example.test, b@example.test", b""):
+            with self.subTest(from_header=from_header):
+                data = b"From: " + from_header + b"\r\nSubject: Hi\r\n\r\nbody"
+                with self.assertRaises(smtp_server.MessageConversionError):
+                    smtp_server.convert_message(data, ["a@example.test"])
+        data = b"From: a@example.test\r\nFrom: b@example.test\r\nSubject: Hi\r\n\r\nbody"
+        with self.assertRaises(smtp_server.MessageConversionError):
+            smtp_server.convert_message(data, ["a@example.test"])
 
     def test_local_template_is_rendered_from_json_body(self):
         data = _template_mail(

@@ -56,13 +56,15 @@ import json, smtplib
 from email.message import EmailMessage
 
 mail = EmailMessage()
+mail["From"] = "Registration <registration@example.com>"
+mail["Reply-To"] = "support@example.com"
 mail["To"] = "recipient@example.com"
 mail["X-Template"] = "test_email"
 mail.set_content(json.dumps({"name": "Eva", "test_id": 123, "test_date": "2026-11-20"}))
 
 with smtplib.SMTP("smtp.internal", 2525) as client:
     client.login("relay", "<SMTP_AUTH_PASSWORD>")
-    client.send_message(mail, from_addr="app@example.com")
+    client.send_message(mail)
 ```
 
 ### Template files
@@ -97,8 +99,16 @@ A local template is a JSON file in `email_templates/`:
 Behavior:
 
 - Envelope recipients (`RCPT TO`) are the delivery recipients, so Bcc works and
-  is never exposed. The sender is always `EMAIL_FROM`; the message's own `From`
-  is ignored. `Reply-To` is honored.
+  is never exposed. The message's `From` address and display name and its
+  `Reply-To` override the configured defaults in all three modes. If `From`
+  is absent, `EMAIL_FROM` and `EMAIL_FROM_NAME` are used; a `From` without a
+  display name uses an empty name. If `Reply-To` is absent, `EMAIL_REPLY_TO`
+  is used. The SMTP envelope sender does not set the outgoing `From`.
+- Submitted sender addresses must be verified with Ecomail. Clients sharing
+  relay credentials can choose any sender accepted by Ecomail.
+- Python callers of `MailMessage.create`, `TemplateService.create_message`, or
+  `EcomailTemplateMessage.create` can pass `sender`, `sender_name`, and
+  `reply_to`; omitted values use the corresponding configured defaults.
 - Attachments are forwarded (plain and local-template mail). Plain-text-only
   mail is also sent with an HTML rendering. Custom headers are not forwarded.
 - Replies: `250` accepted (with the Ecomail message ID); `451` temporary
@@ -143,8 +153,8 @@ files itself; Compose passes `.env` via `env_file`). `env.example` lists them.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `ECOMAIL_API_KEY` | Required | Ecomail API key. |
-| `EMAIL_FROM` | Required | Sender address, verified with Ecomail. |
-| `EMAIL_FROM_NAME` | Empty | Sender display name. |
+| `EMAIL_FROM` | Required | Default sender address, verified with Ecomail. |
+| `EMAIL_FROM_NAME` | Empty | Default sender display name. |
 | `EMAIL_REPLY_TO` | None | Default reply-to address. |
 | `EMAIL_TIMEOUT_SECONDS` | `10` | Request timeout; minimum `0.1`. |
 | `EMAIL_RETRY_ATTEMPTS` | `3` | Total attempts, including the first; between `1` and `20`. |
