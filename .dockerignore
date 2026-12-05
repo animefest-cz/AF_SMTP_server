@@ -1,0 +1,5 @@
+# Only what the image build needs; tests, examples, docs, CI and .env stay out.
+*
+!src/afmail_service
+!requirements.txt
+**/__pycache__

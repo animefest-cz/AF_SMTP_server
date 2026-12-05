@@ -2,32 +2,23 @@ import io
 import json
 import unittest
 import urllib.error
-import sys
-from pathlib import Path
-
-_ROOT = Path(__file__).resolve().parent.parent
-for _candidate in (_ROOT, _ROOT / "src"):
-    if _candidate.is_dir() and str(_candidate) not in sys.path:
-        sys.path.insert(0, str(_candidate))
-
-from afmail_service import (
-    EcomailTemplateMessage,
-    MailAttachment,
-    MailConnectionError,
-    MailDeliveryError,
-    MailRateLimitError,
-)
-from afmail_service.transport import EcomailTransport
 
 from _support import (
-    TEST_BCC,
-    TEST_CC,
     TEST_RECIPIENT,
-    TEST_RECIPIENT_NAME,
     TEST_REPLY_TO,
     make_config,
     make_message,
 )
+
+from afmail_service.exceptions import (
+    MailConnectionError,
+    MailDeliveryError,
+    MailRateLimitError,
+    MailTimeoutError,
+)
+from afmail_service.message import MailAttachment
+from afmail_service.provider_template import EcomailTemplateMessage
+from afmail_service.transport import EcomailTransport
 
 
 class FakeResponse:
@@ -93,10 +84,7 @@ class TransportTests(unittest.TestCase):
             content=b"test attachment",
         )
         message = make_message(
-            cc=TEST_CC,
-            bcc=TEST_BCC,
             reply_to=TEST_REPLY_TO,
-            recipient_names={TEST_RECIPIENT: TEST_RECIPIENT_NAME},
             attachments=[attachment],
         )
 
@@ -109,10 +97,7 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(request.get_header("Key"), self.config.api_key)
         self.assertEqual(request.get_header("Content-type"), "application/json; charset=utf-8")
         self.assertEqual(timeout, self.config.timeout_seconds)
-        self.assertEqual(
-            body["to"],
-            [{"email": TEST_RECIPIENT, "name": TEST_RECIPIENT_NAME, "cc": TEST_CC, "bcc": TEST_BCC}],
-        )
+        self.assertEqual(body["to"], [{"email": TEST_RECIPIENT}])
         self.assertEqual(body["subject"], message.subject)
         self.assertEqual(body["from_email"], self.config.sender)
         self.assertEqual(body["from_name"], self.config.sender_name)
@@ -136,7 +121,6 @@ class TransportTests(unittest.TestCase):
             to=TEST_RECIPIENT,
             subject="Template subject",
             variables={"first_name": "Test", "order_number": 8},
-            recipient_names={TEST_RECIPIENT: TEST_RECIPIENT_NAME},
         )
 
         result = transport.send_template(message)
@@ -147,7 +131,7 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(timeout, self.config.timeout_seconds)
         self.assertEqual(body["template_id"], 321)
         self.assertEqual(body["subject"], "Template subject")
-        self.assertEqual(body["to"], [{"email": TEST_RECIPIENT, "name": TEST_RECIPIENT_NAME}])
+        self.assertEqual(body["to"], [{"email": TEST_RECIPIENT}])
         self.assertEqual(
             body["global_merge_vars"],
             [
@@ -225,6 +209,14 @@ class TransportTests(unittest.TestCase):
             transport.send(make_message())
 
         self.assertTrue(context.exception.retryable)
+
+    def test_timeouts_are_not_retryable(self):
+        for error in (TimeoutError("timed out"), urllib.error.URLError(TimeoutError("timed out"))):
+            with self.subTest(error=error):
+                transport = EcomailTransport(self.config, opener=RecordingOpener(error=error))
+                with self.assertRaises(MailTimeoutError) as context:
+                    transport.send(make_message())
+                self.assertFalse(context.exception.retryable)
 
 
 if __name__ == "__main__":

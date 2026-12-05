@@ -1,24 +1,17 @@
 import json
-import sys
 import unittest
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[1]
-for _path in (_PROJECT_ROOT, _PROJECT_ROOT / "src"):
-    if _path.is_dir() and str(_path) not in sys.path:
-        sys.path.insert(0, str(_path))
+from _support import TEST_RECIPIENT
 
 from afmail_service.templates import (
-    TemplateDirectoryValidator,
     TemplateLoader,
     TemplateService,
     TemplateValidationError,
     TemplateVariableError,
 )
-
-from _support import TEST_RECIPIENT
 
 
 class TemplateTests(unittest.TestCase):
@@ -39,7 +32,7 @@ class TemplateTests(unittest.TestCase):
 
     def test_validate_and_render_repository_template(self):
         self.assertEqual(
-            TemplateDirectoryValidator(self.template_dir).validate_all(),
+            sorted(TemplateLoader(self.template_dir).load_all()),
             ["test_email"],
         )
         message = self.service.create_message(
@@ -68,6 +61,24 @@ class TemplateTests(unittest.TestCase):
 
         self.assertIn("&lt;script&gt;test&lt;/script&gt;", message.html_body)
         self.assertIn("<script>test</script>", message.text_body)
+
+    def test_template_added_after_startup_is_available(self):
+        with TemporaryDirectory() as directory:
+            service = TemplateService(directory)
+            with self.assertRaises(TemplateValidationError):
+                service.create_message("late", to=TEST_RECIPIENT, variables={})
+            self.write_template(
+                directory,
+                {
+                    "version": 1,
+                    "id": "late",
+                    "variables": {},
+                    "subject": "Hi",
+                    "body": {"text": "Body", "html": ""},
+                },
+            )
+            message = service.create_message("late", to=TEST_RECIPIENT, variables={})
+            self.assertEqual(message.subject, "Hi")
 
     def test_loader_reuses_cached_template_until_file_changes(self):
         with TemporaryDirectory() as directory:
@@ -159,7 +170,7 @@ class TemplateTests(unittest.TestCase):
             self.write_template(directory, template)
 
             with self.assertRaises(TemplateValidationError):
-                TemplateDirectoryValidator(directory).validate_all()
+                TemplateLoader(directory).load_all()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,20 @@
+services:
+  smtp:
+    build: .
+    image: afmail-smtp:latest
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "2525:2525"
+    volumes:
+      # Local templates; edits are picked up on the next message.
+      - ./email_templates:/app/email_templates:ro
+      # For STARTTLS, mount a certificate and set SMTP_TLS_CERT_FILE / SMTP_TLS_KEY_FILE:
+      # - ./certs:/certs:ro
+    read_only: true
+    # Peak memory is roughly 40 MB per concurrent near-limit message
+    # (SMTP_MAX_CONCURRENT_SENDS x SMTP_MAX_MESSAGE_SIZE); raise this if you raise those.
+    mem_limit: 768m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true

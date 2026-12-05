@@ -1,12 +1,9 @@
 import os
-import sys
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from afmail_service import MailConfig, MailConfigurationError
+from afmail_service.config import MailConfig
+from afmail_service.exceptions import MailConfigurationError
 
 
 class ConfigTests(unittest.TestCase):

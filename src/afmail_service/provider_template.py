@@ -15,7 +15,6 @@ class EcomailTemplateMessage:
     to: tuple[str, ...]
     subject: str
     variables: dict[str, Any] = field(default_factory=dict)
-    recipient_names: dict[str, str] = field(default_factory=dict)
     reply_to: str | None = None
 
     @classmethod
@@ -26,7 +25,6 @@ class EcomailTemplateMessage:
         to: str | Iterable[str],
         subject: str,
         variables: Mapping[str, Any] | None = None,
-        recipient_names: Mapping[str, str] | None = None,
         reply_to: str | None = None,
     ) -> EcomailTemplateMessage:
         if isinstance(template_id, bool) or not isinstance(template_id, int) or template_id <= 0:
@@ -38,13 +36,6 @@ class EcomailTemplateMessage:
         recipients = _normalize_addresses(to)
         if not recipients:
             raise ValueError("At least one recipient is required")
-        names = dict(recipient_names or {})
-        unknown = set(names) - set(recipients)
-        if unknown:
-            raise ValueError(f"Recipient names supplied for unknown addresses: {sorted(unknown)!r}")
-        for name in names.values():
-            if not isinstance(name, str) or "\r" in name or "\n" in name:
-                raise ValueError("Recipient names must be safe strings")
         if reply_to:
             _validate_address(reply_to)
         return cls(
@@ -52,6 +43,5 @@ class EcomailTemplateMessage:
             to=recipients,
             subject=subject,
             variables=dict(variables or {}),
-            recipient_names=names,
             reply_to=reply_to,
         )

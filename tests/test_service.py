@@ -1,24 +1,17 @@
 import asyncio
-import sys
 import unittest
-from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parent.parent
-for _path in (_ROOT, _ROOT / "src", Path(__file__).resolve().parent):
-    if _path.is_dir() and str(_path) not in sys.path:
-        sys.path.insert(0, str(_path))
+from _support import TEST_RECIPIENT, make_config, make_message
 
-from afmail_service import (
-    DeliveryResult,
-    EcomailTemplateMessage,
+from afmail_service.exceptions import (
     MailConnectionError,
     MailDeliveryError,
     MailRateLimitError,
-    MailService,
-    MailServiceClosedError,
+    MailTimeoutError,
 )
-
-from _support import TEST_RECIPIENT, make_config, make_message
+from afmail_service.provider_template import EcomailTemplateMessage
+from afmail_service.service import MailService
+from afmail_service.transport import DeliveryResult
 
 
 class StubTransport:
@@ -69,21 +62,33 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(sleeps, [2])
 
     def test_rate_limit_uses_retry_after(self):
-        transport = StubTransport(
-            [MailRateLimitError("rate limited", retry_after=9), DeliveryResult(42, 1, 0)]
-        )
+        result = DeliveryResult(42, 1, 0)
+        transport = StubTransport([MailRateLimitError("rate limited", retry_after=9), result])
         sleeps = []
         service = MailService(self.config, transport=transport, sleeper=sleeps.append)
 
-        self.assertTrue(service.send(self.message))
+        self.assertIs(service.send_detailed(self.message), result)
         self.assertEqual(sleeps, [9])
         self.assertEqual(len(transport.calls), 2)
 
-    def test_delivery_error_is_not_retried_and_send_returns_false(self):
+    def test_timeout_is_not_retried_because_the_message_may_be_sent(self):
+        transport = StubTransport([MailTimeoutError("slow"), DeliveryResult(42, 1, 0)])
+        sleeps = []
+        service = MailService(self.config, transport=transport, sleeper=sleeps.append)
+
+        with self.assertRaises(MailConnectionError) as context:
+            service.send_detailed(self.message)
+
+        self.assertEqual(len(transport.calls), 1)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(context.exception.attempts, 1)
+
+    def test_delivery_error_is_not_retried(self):
         transport = StubTransport([MailDeliveryError("rejected")])
         service = MailService(self.config, transport=transport, sleeper=lambda _: None)
 
-        self.assertFalse(service.send(self.message))
+        with self.assertRaises(MailDeliveryError):
+            service.send_detailed(self.message)
         self.assertEqual(transport.calls, [("send", self.message)])
 
     def test_exhausted_retries_report_attempt_count_and_original_cause(self):
@@ -118,21 +123,13 @@ class ServiceTests(unittest.TestCase):
         )
 
         with self.assertLogs("afmail_service.service", level="ERROR") as logs:
-            self.assertFalse(service.send(self.message))
+            with self.assertRaises(MailDeliveryError):
+                service.send_detailed(self.message)
         self.assertIn("rejected", logs.output[0])
 
         with self.assertLogs("afmail_service.service", level="INFO") as logs:
-            self.assertTrue(service.send(self.message))
+            service.send_detailed(self.message)
         self.assertIn("accepted", logs.output[0])
-
-    def test_raise_on_failure_propagates_delivery_error(self):
-        transport = StubTransport([MailDeliveryError("rejected")])
-        service = MailService(self.config, transport=transport, sleeper=lambda _: None)
-
-        with self.assertRaisesRegex(MailDeliveryError, "rejected"):
-            service.send(self.message, raise_on_failure=True)
-
-        self.assertEqual(len(transport.calls), 1)
 
     def test_provider_template_uses_template_transport(self):
         message = EcomailTemplateMessage.create(
@@ -144,15 +141,8 @@ class ServiceTests(unittest.TestCase):
         transport = StubTransport([DeliveryResult(43, 1, 0)])
         service = MailService(self.config, transport=transport)
 
-        self.assertTrue(service.send_provider_template(message))
+        service.send_provider_template_detailed(message)
         self.assertEqual(transport.calls, [("send_template", message)])
-
-    def test_async_send_uses_transport_and_returns_success(self):
-        transport = StubTransport([DeliveryResult(44, 1, 0)])
-        service = MailService(self.config, transport=transport)
-
-        self.assertTrue(asyncio.run(service.send_async(self.message)))
-        self.assertEqual(transport.calls, [("send", self.message)])
 
     def test_async_detailed_send_returns_transport_result(self):
         result = DeliveryResult(45, 1, 0)
@@ -160,16 +150,6 @@ class ServiceTests(unittest.TestCase):
         service = MailService(self.config, transport=transport)
 
         self.assertIs(asyncio.run(service.send_detailed_async(self.message)), result)
-
-    def test_closed_service_rejects_send_before_transport_call(self):
-        transport = StubTransport([])
-        service = MailService(self.config, transport=transport)
-        service.close()
-
-        with self.assertRaises(MailServiceClosedError):
-            service.send_detailed(self.message)
-
-        self.assertEqual(transport.calls, [])
 
 
 if __name__ == "__main__":

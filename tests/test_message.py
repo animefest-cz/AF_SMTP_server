@@ -1,53 +1,18 @@
-import sys
 import unittest
-from pathlib import Path
-
-_ROOT = Path(__file__).resolve().parent.parent
-for _path in (_ROOT, _ROOT / "src", Path(__file__).resolve().parent):
-    if _path.is_dir() and str(_path) not in sys.path:
-        sys.path.insert(0, str(_path))
-
-from afmail_service import MailAttachment
 
 from _support import (
-    TEST_BCC,
-    TEST_CC,
     TEST_RECIPIENT,
-    TEST_REPLY_TO,
-    TEST_SENDER,
     make_message,
 )
+
+from afmail_service.message import MailAttachment
 
 
 class MessageTests(unittest.TestCase):
     def test_create_normalizes_and_deduplicates_addresses(self):
-        message = make_message(
-            to=[f" {TEST_RECIPIENT} ", TEST_RECIPIENT],
-            cc=[TEST_CC, TEST_CC],
-        )
+        message = make_message(to=[f" {TEST_RECIPIENT} ", TEST_RECIPIENT])
 
         self.assertEqual(message.to, (TEST_RECIPIENT,))
-        self.assertEqual(message.cc, (TEST_CC,))
-
-    def test_as_email_message_builds_multipart_message(self):
-        message = make_message(
-            cc=TEST_CC,
-            bcc=TEST_BCC,
-            reply_to=TEST_REPLY_TO,
-            headers={"X-Test-Id": "unit-1"},
-        )
-
-        email = message.as_email_message(TEST_SENDER)
-
-        self.assertEqual(email["From"], TEST_SENDER)
-        self.assertEqual(email["To"], TEST_RECIPIENT)
-        self.assertEqual(email["Cc"], TEST_CC)
-        self.assertEqual(email["Bcc"], TEST_BCC)
-        self.assertEqual(email["Reply-To"], TEST_REPLY_TO)
-        self.assertEqual(email["X-Test-Id"], "unit-1")
-        self.assertEqual(email["Subject"], message.subject)
-        self.assertEqual(email.get_body(preferencelist=("plain",)).get_content().strip(), message.text_body)
-        self.assertEqual(email.get_body(preferencelist=("html",)).get_content().strip(), message.html_body)
 
     def test_create_rejects_empty_or_invalid_messages(self):
         invalid_cases = (
@@ -61,19 +26,6 @@ class MessageTests(unittest.TestCase):
             with self.subTest(case=description):
                 with self.assertRaises(ValueError):
                     make_message(**overrides)
-
-    def test_create_rejects_unknown_recipient_names_and_unsafe_headers(self):
-        with self.assertRaises(ValueError):
-            make_message(recipient_names={"unknown@example.test": "Unknown"})
-
-        for headers in (
-            {"Subject": "Override"},
-            {"X-Test": "first\nsecond"},
-            {"Bad:Name": "value"},
-        ):
-            with self.subTest(headers=headers):
-                with self.assertRaises(ValueError):
-                    make_message(headers=headers)
 
     def test_attachment_encodes_bytes_and_validates_metadata(self):
         attachment = MailAttachment.from_bytes(

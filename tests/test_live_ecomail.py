@@ -2,17 +2,13 @@
 
 import json
 import os
-import sys
 import unittest
 from datetime import date
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parents[1]
-for _path in (_ROOT, _ROOT / "src"):
-    if _path.is_dir() and str(_path) not in sys.path:
-        sys.path.insert(0, str(_path))
-
-from afmail_service import EcomailTemplateMessage, MailConfig, MailService
+from afmail_service.config import MailConfig
+from afmail_service.provider_template import EcomailTemplateMessage
+from afmail_service.service import MailService
 from afmail_service.templates import TemplateService
 
 
@@ -34,8 +30,7 @@ class LiveEcomailTests(unittest.TestCase):
         )
 
     def test_local_template(self):
-        with MailService(self.config) as mail:
-            result = mail.send_detailed(self.local_message)
+        result = MailService(self.config).send_detailed(self.local_message)
         self.assertEqual(result.accepted_recipients, 1)
         self.assertEqual(result.rejected_recipients, 0)
 
@@ -61,7 +56,6 @@ class LiveEcomailTests(unittest.TestCase):
             subject="Standalone Mail live test - Ecomail template",
             variables=variables,
         )
-        with MailService(self.config) as mail:
-            result = mail.send_provider_template_detailed(provider_message)
+        result = MailService(self.config).send_provider_template_detailed(provider_message)
         self.assertEqual(result.accepted_recipients, 1)
         self.assertEqual(result.rejected_recipients, 0)

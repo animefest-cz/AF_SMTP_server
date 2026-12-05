@@ -32,6 +32,16 @@ class MailConnectionError(MailError):
         self.attempts = attempts
 
 
+class MailTimeoutError(MailConnectionError):
+    """Raised when the provider did not answer in time.
+
+    Not retried: the message may already have been accepted, so repeating it
+    could deliver it twice.
+    """
+
+    retryable = False
+
+
 class MailRateLimitError(MailConnectionError):
     """Raised when the provider rate limit is reached (HTTP 429)."""
 
@@ -57,7 +67,3 @@ class MailDeliveryError(MailError):
         super().__init__(message)
         self.status_code = status_code
         self.detail = detail
-
-
-class MailServiceClosedError(MailError):
-    """Raised when the service is used after being closed."""

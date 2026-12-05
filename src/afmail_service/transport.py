@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import urllib.error
@@ -8,7 +9,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from .config import MailConfig
-from .exceptions import MailConnectionError, MailDeliveryError, MailError, MailRateLimitError
+from .exceptions import (
+    MailConnectionError,
+    MailDeliveryError,
+    MailError,
+    MailRateLimitError,
+    MailTimeoutError,
+)
 from .message import MailMessage
 from .provider_template import EcomailTemplateMessage
 
@@ -35,7 +42,7 @@ class EcomailTransport:
             "key": config.api_key,
             "Content-Type": "application/json; charset=utf-8",
             "Accept": "application/json",
-            "User-Agent": "standalone-mail/1.0",
+            "User-Agent": "afmail-smtp/1.0",
         }
 
     def send(self, message: MailMessage) -> DeliveryResult:
@@ -60,6 +67,8 @@ class EcomailTransport:
             raise self._http_error(exc) from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             reason = getattr(exc, "reason", None) or exc
+            if isinstance(exc, TimeoutError) or isinstance(reason, TimeoutError):
+                raise MailTimeoutError(f"Ecomail API did not answer in time: {reason}") from exc
             raise MailConnectionError(f"Unable to connect to Ecomail API: {reason}") from exc
 
         try:
@@ -84,50 +93,27 @@ class EcomailTransport:
         return fields
 
     def _build_message_payload(self, message: MailMessage) -> dict[str, Any]:
-        if len(message.cc) > 1 or len(message.bcc) > 1:
-            raise MailDeliveryError(
-                "Ecomail send-message accepts one cc and one bcc value per primary recipient "
-                f"(got {len(message.cc)} cc and {len(message.bcc)} bcc)"
-            )
-        cc = message.cc[0] if message.cc else None
-        bcc = message.bcc[0] if message.bcc else None
-        recipients: list[dict[str, str]] = []
-        for recipient in message.to:
-            item = {"email": recipient}
-            name = message.recipient_names.get(recipient)
-            if name:
-                item["name"] = name
-            if cc:
-                item["cc"] = cc
-            if bcc:
-                item["bcc"] = bcc
-            recipients.append(item)
-
         body = self._base_fields(subject=message.subject, reply_to=message.reply_to)
-        body.update({"text": message.text_body, "html": message.html_body, "to": recipients})
+        body.update(
+            {
+                "text": message.text_body,
+                "html": message.html_body,
+                "to": [{"email": recipient} for recipient in message.to],
+            }
+        )
         if message.attachments:
             body["attachments"] = [
                 {"type": item.mime_type, "name": item.name, "content": item.content_base64}
                 for item in message.attachments
             ]
-        if message.headers:
-            logger.debug("Custom MailMessage headers are not sent by EcomailTransport")
         return {"message": body}
 
     def _build_template_payload(self, message: EcomailTemplateMessage) -> dict[str, Any]:
-        recipients = []
-        for recipient in message.to:
-            item = {"email": recipient}
-            name = message.recipient_names.get(recipient)
-            if name:
-                item["name"] = name
-            recipients.append(item)
-
         body = self._base_fields(subject=message.subject, reply_to=message.reply_to)
         body.update(
             {
                 "template_id": message.template_id,
-                "to": recipients,
+                "to": [{"email": recipient} for recipient in message.to],
                 "global_merge_vars": [
                     {"name": name, "content": value}
                     for name, value in message.variables.items()
@@ -167,16 +153,9 @@ class EcomailTransport:
             return MailConnectionError(f"Ecomail server error: HTTP {exc.code}", status_code=exc.code)
         try:
             response_body = exc.read().decode("utf-8", errors="replace")
-        except Exception:
+        except (OSError, http.client.HTTPException):
             response_body = ""
         detail = _safe_error_detail(response_body)
-        if exc.code in {401, 403}:
-            return MailDeliveryError(
-                f"Ecomail rejected the API key or sender configuration (HTTP {exc.code})"
-                + (f": {detail}" if detail else ""),
-                status_code=exc.code,
-                detail=detail or None,
-            )
         return MailDeliveryError(
             f"Ecomail rejected the message: HTTP {exc.code}" + (f": {detail}" if detail else ""),
             status_code=exc.code,

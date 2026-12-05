@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
@@ -22,7 +22,6 @@ class TemplateVariableDefinition:
     default: Any | None = None
     format: str | None = None
     max_length: int | None = None
-    sensitive: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,19 +32,7 @@ class TemplateBody:
 
 @dataclass(frozen=True, slots=True)
 class EmailTemplate:
-    version: int
     id: str
-    description: str
-    locale: str
-    variables: dict[
-        str,
-        TemplateVariableDefinition,
-    ]
+    variables: dict[str, TemplateVariableDefinition]
     subject: str
     body: TemplateBody
-    headers: dict[str, str] = field(
-        default_factory=dict
-    )
-    metadata: dict[str, Any] = field(
-        default_factory=dict
-    )
