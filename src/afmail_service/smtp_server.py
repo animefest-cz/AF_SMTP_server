@@ -138,6 +138,7 @@ class MessageConversionError(ValueError):
 def convert_message(
     data: bytes,
     recipients: list[str],
+    config: MailConfig,
     templates: TemplateService | None = None,
 ) -> MailMessage | EcomailTemplateMessage:
     """Turn raw RFC 5322 data plus the SMTP envelope into a message to send.
@@ -148,8 +149,10 @@ def convert_message(
     Ecomail-hosted template (the ``Subject`` header is used as its subject).
 
     The envelope recipients become the primary recipients, so Bcc recipients
-    are delivered without being exposed. The sender comes from ``EMAIL_FROM``;
-    the message's own From header is not used.
+    are delivered without being exposed. The From header sets the sender
+    address and name, and Reply-To the reply address; each falls back to
+    ``EMAIL_FROM``, ``EMAIL_FROM_NAME`` and ``EMAIL_REPLY_TO``. The From address
+    must be on ``EMAIL_FROM``'s domain or one of ``EMAIL_ALLOWED_FROM_DOMAINS``.
     """
     parsed = message_from_bytes(data, policy=policy.default)
     if not isinstance(parsed, EmailMessage):
@@ -166,6 +169,18 @@ def convert_message(
         addresses = parsed["Reply-To"].addresses
         if addresses:
             reply_to = addresses[0].addr_spec
+
+    sender = sender_name = None
+    from_addresses = parsed["From"].addresses if parsed.get("From") else ()
+    if from_addresses:
+        sender = from_addresses[0].addr_spec
+        sender_name = from_addresses[0].display_name or None
+        if not config.allows_sender(sender):
+            raise MessageConversionError(
+                f"Sender domain not allowed: {sender.rpartition('@')[2]!r} "
+                "(see EMAIL_ALLOWED_FROM_DOMAINS)"
+            )
+    sender_fields = {"sender": sender, "sender_name": sender_name}
 
     local_template = _header(parsed, LOCAL_TEMPLATE_HEADER)
     ecomail_template = _header(parsed, ECOMAIL_TEMPLATE_HEADER)
@@ -186,6 +201,7 @@ def convert_message(
                 subject=subject,
                 variables=_parse_variables(text_body or html_body),
                 reply_to=reply_to,
+                **sender_fields,
             )
         except (ValueError, TypeError) as exc:
             raise MessageConversionError(str(exc)) from exc
@@ -202,6 +218,7 @@ def convert_message(
                 variables=_parse_variables(text_body or html_body),
                 reply_to=reply_to,
                 attachments=attachments,
+                **sender_fields,
             )
 
         if not html_body and text_body:
@@ -214,6 +231,7 @@ def convert_message(
             text_body=text_body,
             reply_to=reply_to,
             attachments=attachments,
+            **sender_fields,
         )
     except (ValueError, TypeError) as exc:
         # TemplateError and variable errors are ValueError subclasses.
@@ -326,6 +344,7 @@ class EcomailHandler:
                     convert_message,
                     data,
                     list(envelope.rcpt_tos),
+                    self._service.config,
                     self._templates,
                 )
         except MessageConversionError as exc:

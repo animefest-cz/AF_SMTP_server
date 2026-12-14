@@ -33,6 +33,8 @@ class MailMessage:
     text_body: str = ""
     reply_to: str | None = None
     attachments: tuple[MailAttachment, ...] = field(default_factory=tuple)
+    sender: str | None = None
+    sender_name: str | None = None
 
     @classmethod
     def create(
@@ -44,6 +46,8 @@ class MailMessage:
         text_body: str = "",
         reply_to: str | None = None,
         attachments: Iterable[MailAttachment] | None = None,
+        sender: str | None = None,
+        sender_name: str | None = None,
     ) -> MailMessage:
         recipients = _normalize_addresses(to)
         if not recipients:
@@ -56,6 +60,7 @@ class MailMessage:
             raise ValueError("Email body cannot be empty")
         if reply_to:
             _validate_address(reply_to)
+        _validate_sender(sender, sender_name)
 
         validated_attachments = tuple(attachments or ())
         if not all(isinstance(item, MailAttachment) for item in validated_attachments):
@@ -68,7 +73,16 @@ class MailMessage:
             text_body=text_body,
             html_body=html_body,
             attachments=validated_attachments,
+            sender=sender,
+            sender_name=sender_name,
         )
+
+
+def _validate_sender(sender: str | None, sender_name: str | None) -> None:
+    if sender:
+        _validate_address(sender)
+    if sender_name and ("\r" in sender_name or "\n" in sender_name):
+        raise ValueError("Sender name cannot contain newlines")
 
 
 def _normalize_addresses(addresses: str | Iterable[str] | None) -> tuple[str, ...]:

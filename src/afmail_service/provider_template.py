@@ -4,7 +4,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from .message import _normalize_addresses, _validate_address
+from .message import _normalize_addresses, _validate_address, _validate_sender
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,6 +16,8 @@ class EcomailTemplateMessage:
     subject: str
     variables: dict[str, Any] = field(default_factory=dict)
     reply_to: str | None = None
+    sender: str | None = None
+    sender_name: str | None = None
 
     @classmethod
     def create(
@@ -26,6 +28,8 @@ class EcomailTemplateMessage:
         subject: str,
         variables: Mapping[str, Any] | None = None,
         reply_to: str | None = None,
+        sender: str | None = None,
+        sender_name: str | None = None,
     ) -> EcomailTemplateMessage:
         if isinstance(template_id, bool) or not isinstance(template_id, int) or template_id <= 0:
             raise ValueError("template_id must be a positive integer")
@@ -38,10 +42,13 @@ class EcomailTemplateMessage:
             raise ValueError("At least one recipient is required")
         if reply_to:
             _validate_address(reply_to)
+        _validate_sender(sender, sender_name)
         return cls(
             template_id=template_id,
             to=recipients,
             subject=subject,
             variables=dict(variables or {}),
             reply_to=reply_to,
+            sender=sender,
+            sender_name=sender_name,
         )

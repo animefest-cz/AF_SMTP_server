@@ -20,6 +20,9 @@ class MailConfig:
     click_tracking: bool = False
     open_tracking: bool = False
 
+    # Domains (besides EMAIL_FROM's) that a message's From header may use; "*" allows any.
+    allowed_sender_domains: tuple[str, ...] = ()
+
     api_url: str = "https://api2.ecomailapp.cz/transactional/send-message"
     template_api_url: str = "https://api2.ecomailapp.cz/transactional/send-template"
 
@@ -51,6 +54,11 @@ class MailConfig:
             ),
             click_tracking=read_bool("EMAIL_CLICK_TRACKING", default=False),
             open_tracking=read_bool("EMAIL_OPEN_TRACKING", default=False),
+            allowed_sender_domains=tuple(
+                domain.strip().lower()
+                for domain in os.getenv("EMAIL_ALLOWED_FROM_DOMAINS", "").split(",")
+                if domain.strip()
+            ),
         )
         config.validate()
         return config
@@ -64,6 +72,11 @@ class MailConfig:
             raise MailConfigurationError(
                 "EMAIL_REPLY_TO does not appear to be a valid email address"
             )
+
+    def allows_sender(self, address: str) -> bool:
+        domain = address.rpartition("@")[2].lower()
+        allowed = {self.sender.rpartition("@")[2].lower(), *self.allowed_sender_domains}
+        return "*" in allowed or domain in allowed
 
 
 def read_int(name: str, *, default: int, minimum: int, maximum: int) -> int:

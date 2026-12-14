@@ -77,23 +77,29 @@ class EcomailTransport:
             raise MailDeliveryError("Ecomail returned an invalid JSON response", detail=repr(exc)) from exc
         return self._parse_response(data)
 
-    def _base_fields(self, *, subject: str, reply_to: str | None) -> dict[str, Any]:
+    def _base_fields(self, message: MailMessage | EcomailTemplateMessage) -> dict[str, Any]:
+        config = self._config
+        sender = message.sender or config.sender
+        if message.sender_name is not None:
+            sender_name = message.sender_name
+        else:
+            sender_name = config.sender_name if sender == config.sender else ""
         fields: dict[str, Any] = {
-            "subject": subject,
-            "from_name": self._config.sender_name,
-            "from_email": self._config.sender,
+            "subject": message.subject,
+            "from_name": sender_name,
+            "from_email": sender,
             "options": {
                 "click_tracking": self._config.click_tracking,
                 "open_tracking": self._config.open_tracking,
             },
         }
-        actual_reply_to = reply_to or self._config.reply_to
+        actual_reply_to = message.reply_to or config.reply_to
         if actual_reply_to:
             fields["reply_to"] = actual_reply_to
         return fields
 
     def _build_message_payload(self, message: MailMessage) -> dict[str, Any]:
-        body = self._base_fields(subject=message.subject, reply_to=message.reply_to)
+        body = self._base_fields(message)
         body.update(
             {
                 "text": message.text_body,
@@ -109,7 +115,7 @@ class EcomailTransport:
         return {"message": body}
 
     def _build_template_payload(self, message: EcomailTemplateMessage) -> dict[str, Any]:
-        body = self._base_fields(subject=message.subject, reply_to=message.reply_to)
+        body = self._base_fields(message)
         body.update(
             {
                 "template_id": message.template_id,

@@ -113,6 +113,19 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(result.accepted_recipients, 1)
         self.assertEqual(result.rejected_recipients, 0)
 
+    def test_message_sender_overrides_configured_sender(self):
+        opener = RecordingOpener()
+        transport = EcomailTransport(self.config, opener=opener)
+
+        transport.send(make_message(sender="app@example.test", sender_name="App"))
+        transport.send(make_message(sender="other@example.test"))
+
+        bodies = [json.loads(r.data)["message"] for r, _ in opener.requests]
+        self.assertEqual(
+            [(b["from_email"], b["from_name"]) for b in bodies],
+            [("app@example.test", "App"), ("other@example.test", "")],
+        )
+
     def test_template_request_encodes_template_and_merge_variables(self):
         opener = RecordingOpener()
         transport = EcomailTransport(self.config, opener=opener)

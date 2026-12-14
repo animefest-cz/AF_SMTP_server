@@ -97,8 +97,12 @@ A local template is a JSON file in `email_templates/`:
 Behavior:
 
 - Envelope recipients (`RCPT TO`) are the delivery recipients, so Bcc works and
-  is never exposed. The sender is always `EMAIL_FROM`; the message's own `From`
-  is ignored. `Reply-To` is honored.
+  is never exposed. Each application sets its own sender and reply address with
+  the message's `From` (address and display name) and `Reply-To` headers; any
+  that are missing fall back to `EMAIL_FROM`, `EMAIL_FROM_NAME` and
+  `EMAIL_REPLY_TO`. The `From` address must be on `EMAIL_FROM`'s domain or one
+  of `EMAIL_ALLOWED_FROM_DOMAINS`, otherwise the message is rejected with `554`.
+  Ecomail still only sends from senders verified in your account.
 - Attachments are forwarded (plain and local-template mail). Plain-text-only
   mail is also sent with an HTML rendering. Custom headers are not forwarded.
 - Replies: `250` accepted (with the Ecomail message ID); `451` temporary
@@ -145,7 +149,8 @@ files itself; Compose passes `.env` via `env_file`). `env.example` lists them.
 | `ECOMAIL_API_KEY` | Required | Ecomail API key. |
 | `EMAIL_FROM` | Required | Sender address, verified with Ecomail. |
 | `EMAIL_FROM_NAME` | Empty | Sender display name. |
-| `EMAIL_REPLY_TO` | None | Default reply-to address. |
+| `EMAIL_REPLY_TO` | None | Default reply-to address, used when a message has no `Reply-To`. |
+| `EMAIL_ALLOWED_FROM_DOMAINS` | Empty | Comma-separated extra domains a message's `From` may use (`*` for any). `EMAIL_FROM`'s domain is always allowed. |
 | `EMAIL_TIMEOUT_SECONDS` | `10` | Request timeout; minimum `0.1`. |
 | `EMAIL_RETRY_ATTEMPTS` | `3` | Total attempts, including the first; between `1` and `20`. |
 | `EMAIL_RETRY_DELAY_SECONDS` | `2` | Initial retry delay; minimum `0`. |

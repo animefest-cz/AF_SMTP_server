@@ -28,6 +28,7 @@ class ConfigTests(unittest.TestCase):
             "EMAIL_RETRY_DELAY_SECONDS": "0.25",
             "EMAIL_CLICK_TRACKING": "true",
             "EMAIL_OPEN_TRACKING": "yes",
+            "EMAIL_ALLOWED_FROM_DOMAINS": " Apps.Example.test, other.test ,",
         }
         config = self.load_config(environment)
 
@@ -40,6 +41,10 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.retry_delay_seconds, 0.25)
         self.assertTrue(config.click_tracking)
         self.assertTrue(config.open_tracking)
+        self.assertEqual(config.allowed_sender_domains, ("apps.example.test", "other.test"))
+        self.assertTrue(config.allows_sender("a@APPS.example.test"))
+        self.assertTrue(config.allows_sender("a@example.test"))
+        self.assertFalse(config.allows_sender("a@elsewhere.test"))
 
     def test_optional_settings_use_documented_defaults(self):
         config = self.load_config(self.environment)

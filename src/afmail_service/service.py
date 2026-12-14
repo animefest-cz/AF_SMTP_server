@@ -36,6 +36,10 @@ class MailService:
         self._sleeper = sleeper
         self._jitter = jitter
 
+    @property
+    def config(self) -> MailConfig:
+        return self._config
+
     def send_detailed(self, message: MailMessage) -> DeliveryResult:
         return self._execute_with_retry(
             "send-message",

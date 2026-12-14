@@ -26,6 +26,8 @@ class TemplateService:
         variables: Mapping[str, Any],
         reply_to: str | None = None,
         attachments: Iterable[MailAttachment] | None = None,
+        sender: str | None = None,
+        sender_name: str | None = None,
     ) -> MailMessage:
         template = self._loader.load(template_name)
         logger.info("Rendering local template %r", template.id)
@@ -45,6 +47,8 @@ class TemplateService:
             to=to,
             reply_to=reply_to,
             attachments=attachments,
+            sender=sender,
+            sender_name=sender_name,
             subject=Template(template.subject).substitute(values),
             text_body=Template(template.body.text).substitute(values),
             html_body=Template(template.body.html).substitute(html_values),

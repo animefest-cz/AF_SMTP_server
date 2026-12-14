@@ -67,6 +67,10 @@ class SmtpConfigTests(unittest.TestCase):
 
 
 @unittest.skipIf(aiosmtpd is None, "aiosmtpd is not installed")
+def _convert(data, recipients, templates=None, config=None):
+    return smtp_server.convert_message(data, recipients, config or make_config(), templates)
+
+
 class ConvertMessageTests(unittest.TestCase):
     def test_plain_text_gets_html_alternative_and_reply_to(self):
         raw = EmailMessage()
@@ -76,7 +80,7 @@ class ConvertMessageTests(unittest.TestCase):
         raw["Reply-To"] = "Support <support@example.test>"
         raw.set_content("Line <1>\nLine 2")
 
-        message = smtp_server.convert_message(raw.as_bytes(), ["a@example.test", "hidden@example.test"])
+        message = _convert(raw.as_bytes(), ["a@example.test", "hidden@example.test"])
 
         self.assertEqual(message.to, ("a@example.test", "hidden@example.test"))
         self.assertEqual(message.reply_to, "support@example.test")
@@ -90,7 +94,7 @@ class ConvertMessageTests(unittest.TestCase):
         raw.add_alternative("<b>html</b>", subtype="html")
         raw.add_attachment(b"%PDF", maintype="application", subtype="pdf", filename="r.pdf")
 
-        message = smtp_server.convert_message(raw.as_bytes(), ["a@example.test"])
+        message = _convert(raw.as_bytes(), ["a@example.test"])
 
         self.assertEqual(message.text_body, "text\n")
         self.assertIn("<b>html</b>", message.html_body)
@@ -102,7 +106,44 @@ class ConvertMessageTests(unittest.TestCase):
         raw = EmailMessage()
         raw.set_content("body")
         with self.assertRaises(smtp_server.MessageConversionError):
-            smtp_server.convert_message(raw.as_bytes(), ["a@example.test"])
+            _convert(raw.as_bytes(), ["a@example.test"])
+
+
+class SenderTests(unittest.TestCase):
+    config = make_config(sender="noreply@example.test", allowed_sender_domains=("apps.example.test",))
+
+    def convert(self, sender):
+        raw = EmailMessage()
+        if sender:
+            raw["From"] = sender
+        raw["Subject"] = "Hello"
+        raw.set_content("body")
+        return _convert(raw.as_bytes(), ["a@example.test"], config=self.config)
+
+    def test_from_header_sets_sender_and_name(self):
+        message = self.convert("Billing App <billing@apps.example.test>")
+        self.assertEqual((message.sender, message.sender_name), ("billing@apps.example.test", "Billing App"))
+
+    def test_sender_defaults_when_from_is_missing_or_unnamed(self):
+        self.assertEqual(self.convert(None).sender, None)
+        message = self.convert("<x@example.test>")
+        self.assertEqual((message.sender, message.sender_name), ("x@example.test", None))
+
+    def test_sender_domain_must_be_allowed(self):
+        with self.assertRaisesRegex(smtp_server.MessageConversionError, "not allowed"):
+            self.convert("evil@elsewhere.test")
+
+    def test_sender_reaches_templated_messages(self):
+        for header, value in (("X-Template", "test_email"), ("X-Ecomail-Template-Id", "7")):
+            with self.subTest(header):
+                raw = EmailMessage()
+                raw["From"] = "App <app@apps.example.test>"
+                raw["Subject"] = "Hello"
+                raw[header] = value
+                raw.set_content('{"name": "Eva", "test_id": 5, "test_date": "2026-11-20"}')
+                templates = TemplateService(_ROOT / "email_templates")
+                message = _convert(raw.as_bytes(), ["a@example.test"], templates, self.config)
+                self.assertEqual((message.sender, message.sender_name), ("app@apps.example.test", "App"))
 
 
 def _template_mail(body, **headers):
@@ -124,7 +165,7 @@ class TemplateConversionTests(unittest.TestCase):
             '{"name": "Eva", "test_id": 5, "test_date": "2026-11-20"}', X_Template="test_email"
         )
 
-        message = smtp_server.convert_message(data, ["a@example.test"], self.templates)
+        message = _convert(data, ["a@example.test"], self.templates)
 
         self.assertEqual(message.subject, "Test email 5")
         self.assertIn("Hello Eva", message.text_body)
@@ -132,7 +173,7 @@ class TemplateConversionTests(unittest.TestCase):
     def test_local_template_variable_errors_are_rejected(self):
         data = _template_mail('{"name": "Eva"}', X_Template="test_email")
         with self.assertRaises(smtp_server.MessageConversionError):
-            smtp_server.convert_message(data, ["a@example.test"], self.templates)
+            _convert(data, ["a@example.test"], self.templates)
 
     def test_unknown_template_and_bad_json_are_rejected(self):
         for data in (
@@ -141,13 +182,13 @@ class TemplateConversionTests(unittest.TestCase):
             _template_mail("[1]", X_Template="test_email"),
         ):
             with self.assertRaises(smtp_server.MessageConversionError):
-                smtp_server.convert_message(data, ["a@example.test"], self.templates)
+                _convert(data, ["a@example.test"], self.templates)
 
     def test_ecomail_template_uses_subject_and_variables(self):
         data = _template_mail('{"first_name": "Eva"}', X_Ecomail_Template_Id="42")
         data = data.replace(b"Subject: ignored", b"Subject: Welcome")
 
-        message = smtp_server.convert_message(data, ["a@example.test"])
+        message = _convert(data, ["a@example.test"])
 
         self.assertEqual(message.template_id, 42)
         self.assertEqual(message.subject, "Welcome")
@@ -160,13 +201,13 @@ class TemplateConversionTests(unittest.TestCase):
         raw.set_content("{}")
         raw.add_attachment(b"data", maintype="application", subtype="pdf", filename="a.pdf")
         with self.assertRaises(smtp_server.MessageConversionError):
-            smtp_server.convert_message(raw.as_bytes(), ["a@example.test"])
+            _convert(raw.as_bytes(), ["a@example.test"])
 
     def test_deeply_nested_variables_are_rejected(self):
         body = "[" * 100000 + "]" * 100000
         data = _template_mail(body, X_Template="test_email")
         with self.assertRaises(smtp_server.MessageConversionError):
-            smtp_server.convert_message(data, ["a@example.test"], self.templates)
+            _convert(data, ["a@example.test"], self.templates)
 
     def test_conflicting_or_invalid_template_headers_are_rejected(self):
         for data in (
@@ -174,7 +215,7 @@ class TemplateConversionTests(unittest.TestCase):
             _template_mail("{}", X_Ecomail_Template_Id="abc"),
         ):
             with self.assertRaises(smtp_server.MessageConversionError):
-                smtp_server.convert_message(data, ["a@example.test"], self.templates)
+                _convert(data, ["a@example.test"], self.templates)
 
 
 @unittest.skipIf(aiosmtpd is None, "aiosmtpd is not installed")
